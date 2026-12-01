@@ -1,0 +1,20 @@
+-- collect.lua — TeX формул в порядке документа (для картинок объектов Equation 3.0).
+-- Файл списка — метаданные docx-mathtype-collect. Выделенные формулы — с префиксом \displaystyle.
+-- Запускать последним фильтром: формулы, которые до него стали текстом, в список не попадут.
+
+function Pandoc(doc)
+  local out = doc.meta["docx-mathtype-collect"]
+  if not out then return nil end
+  out = pandoc.utils.stringify(out)
+  doc.meta["docx-mathtype-collect"] = nil
+  local list = {}
+  doc.blocks:walk({ Math = function(el)
+    local t = el.text:gsub("^%s+", ""):gsub("%s+$", "")
+    if el.mathtype == "DisplayMath" then t = "\\displaystyle " .. t end
+    list[#list + 1] = t
+  end })
+  local f = assert(io.open(out, "w"))
+  f:write(pandoc.json.encode(list))
+  f:close()
+  return doc
+end

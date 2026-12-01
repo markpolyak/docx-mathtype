@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "docx-mathtype"
+version = "0.1.0"
+description = "Формулы Word (OMML) → объекты Equation 3.0 для MathType; входы .docx, .md, .tex"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dependencies = ["lxml"]
+
+[project.scripts]
+docx-mathtype = "docx_mathtype.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+docx_mathtype = ["collect.lua"]
