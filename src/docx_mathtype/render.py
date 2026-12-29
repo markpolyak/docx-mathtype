@@ -111,6 +111,17 @@ def fix_text(tex):
     return "".join(out)
 
 
+# греческие и другие знаки-команды в \\mathbf{…}, \\mathit{…}: в текстовом шрифте их нет
+STYLED_COMMAND = re.compile(r"\\math(bf|it)\{([^{}]*(?:\\[A-Za-z]|[Α-Ωα-ω])[^{}]*)\}")
+
+
+def styled_greek(tex):
+    """\\mathbf{\\theta} (так pandoc записывает полужирную θ из Word) → \\symbfup{\\theta}:
+    знак берётся из математического шрифта."""
+    return STYLED_COMMAND.sub(
+        lambda m: ("\\symbfup{" if m[1] == "bf" else "\\symit{") + m[2] + "}", tex)
+
+
 def _source(tex_list, font, math_font, sizes):
     pre = (PREAMBLE.replace("@FONT@", font).replace("@MATHFONT@", math_font)
            .replace("@PAD2@", _fmt(2 * PAD)).replace("@PAD@", _fmt(PAD))
@@ -121,7 +132,7 @@ def _source(tex_list, font, math_font, sizes):
             body.append("\\fontsize{%s}{%s}\\selectfont" % (_fmt(size), _fmt(round(size * 1.2))))
             cur = size
         display = t.startswith("\\displaystyle ")
-        t = fix_text(decimal_commas(normalize(t)))
+        t = styled_greek(fix_text(decimal_commas(normalize(t))))
         body.append("\\formula{$%s%s$}" % ("" if display else "\\textstyle ", t))
     return pre + "\n".join(body) + "\n\\end{document}\n"
 

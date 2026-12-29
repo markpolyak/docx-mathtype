@@ -11,7 +11,7 @@ from lxml import etree
 from docx_mathtype import convert, mtef_tree, pandoc
 from docx_mathtype.cfb import CFB
 from docx_mathtype.convert import align_display, doc_font, first_shape_id, upright
-from docx_mathtype.render import decimal_commas, fix_text, normalize
+from docx_mathtype.render import decimal_commas, fix_text, normalize, styled_greek
 
 DATA = Path(__file__).with_name("data")
 M = "http://schemas.openxmlformats.org/officeDocument/2006/math"
@@ -51,6 +51,11 @@ def test_fix_text():
     assert fix_text("0,3\\ т/га") == "0,3\\ \\text{т/га}"
     assert fix_text("\\text{район}(x)") == "\\text{район}(x)"
     assert fix_text("\\text{d∈D}") == "\\text{d}∈\\text{D}"
+
+
+def test_styled_greek():
+    assert styled_greek("\\mathbf{\\theta}^{*} + \\mathbf{x}") == "\\symbfup{\\theta}^{*} + \\mathbf{x}"
+    assert styled_greek("\\mathit{\\omega}") == "\\symit{\\omega}"
 
 
 def src(*runs):
@@ -181,7 +186,9 @@ def test_word_two_line_display_tex_from_pandoc(tmp_path):
     with zipfile.ZipFile(art, "w") as o:
         for n, d in parts.items():
             o.writestr(n, d)
-    rep = convert(art, tmp_path / "article_mt.docx", log=lambda s: None)
+    log = []
+    rep = convert(art, tmp_path / "article_mt.docx", log=log.append)
+    assert not any("ВНИМАНИЕ" in x for x in log)  # на картинках есть все знаки, в том числе θ
     assert (rep.total, rep.converted, rep.left, rep.skipped) == (10, 10, 0, [])
     doc = zipfile.ZipFile(tmp_path / "article_mt.docx").read("word/document.xml")
     assert doc.count(b"<w:br/>") >= 1
