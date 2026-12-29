@@ -26,7 +26,7 @@ async function api(url, options) {
   }
   if (!r.ok) {
     const body = await r.json().catch(() => ({}));
-    throw new Error(body.error || (r.status === 413 ? `Файл больше ${maxMb} МБ.` : `Ошибка сервера (${r.status}).`));
+    throw new Error(body.error || (r.status === 429 ? "Слишком много запросов с вашего адреса. Подождите немного." : r.status === 413 ? `Файл больше ${maxMb} МБ.` : `Ошибка сервера (${r.status}).`));
   }
   return r;
 }

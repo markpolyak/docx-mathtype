@@ -20,10 +20,6 @@ ul { padding-left: 1.2rem; margin: .5rem 0; }
 #status { padding: 1rem 1.25rem; border-radius: 8px; background: var(--soft); overflow-wrap: anywhere; }
 #status p { margin: 0; }
 .error { color: var(--bad); }
-form { max-width: 20rem; }
-form label { display: block; margin-bottom: .25rem; }
-input[type=password] { width: 100%; padding: .55rem .7rem; font: inherit; color: inherit;
-  background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
 button { margin-top: 1rem; padding: .6rem 1.3rem; font: inherit; font-weight: 600; cursor: pointer;
   color: var(--on-accent); background: var(--accent); border: 0; border-radius: 6px; }
 button:disabled { opacity: .5; }

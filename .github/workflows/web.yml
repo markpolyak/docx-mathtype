@@ -31,7 +31,7 @@ jobs:
       - name: Контейнер с рабочими ограничениями
         working-directory: web/deploy
         run: |
-          export APP_PASSWORD=ci-password DOMAIN=mathtype.test
+          export DOMAIN=mathtype.test
           docker run --rm -v "$PWD/../../examples:/e:ro" "$IMAGE" sh -c 'cd /work && pandoc /e/пример.md --resource-path /e -o p.docx && cat p.docx' > /tmp/in.docx
           # тот же документ с вложением: почти 20 МБ
           python3 -c "import os, shutil, zipfile; shutil.copy('/tmp/in.docx', '/tmp/big.docx'); zipfile.ZipFile('/tmp/big.docx', 'a').writestr('word/media/pad.png', os.urandom(19 * 2**20))"

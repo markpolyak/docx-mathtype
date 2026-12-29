@@ -34,13 +34,11 @@ def docx(body="<w:p/>", head="", **extra):
 
 
 def make(tmp_path, **kw):
-    return web.create_app("секрет", tmp_path, max_mb=1, **kw)
+    return web.create_app(tmp_path, max_mb=1, **kw)
 
 
 def enter(app):
-    c = app.test_client()
-    assert c.post("/login", data={"password": "секрет"}, base_url="https://localhost").status_code == 302
-    return c
+    return app.test_client()
 
 
 def call(c, method, url, **kw):
@@ -66,30 +64,49 @@ def fake(tmp_path, monkeypatch, code):
     monkeypatch.setattr(web, "JOB", p)
 
 
-def test_needs_password(tmp_path):
-    c = make(tmp_path, start=False).test_client()
-    assert call(c, "GET", "/").status_code == 302
-    assert send(c, docx()).status_code == 401
-    assert call(c, "GET", "/jobs/x").status_code == 401
-    assert call(c, "POST", "/jobs/x/file").status_code == 401
-    with pytest.raises(SystemExit):
-        web.create_app("", tmp_path)
+def send_from(c, ip):
+    r = c.post("/jobs", data={"file": (io.BytesIO(docx()), "a.docx")}, headers={"X-Real-IP": ip})
+    return r.status_code
 
 
-def test_login_attempts_limited_per_address(tmp_path):
-    c = make(tmp_path, start=False).test_client()
+def test_queue_limit_per_address(tmp_path):
+    c = enter(make(tmp_path, start=False, ip_queue=2))
+    assert [send_from(c, "1.1.1.1") for _ in range(3)] == [202, 202, 429]
+    assert send_from(c, "2.2.2.2") == 202
+    # у IPv6 считается подсеть /64
+    assert [send_from(c, f"2001:db8::{i}") for i in (1, 2, 3)] == [202, 202, 429]
+    assert send_from(c, "2001:db8:0:1::1") == 202
 
-    def login(pw, ip):
-        return c.post("/login", data={"password": pw}, headers={"X-Real-IP": ip}).status_code
-    assert [login("нет", "1.1.1.1") for _ in range(web.LOGIN_TRIES)] == [403] * web.LOGIN_TRIES
-    assert login("секрет", "1.1.1.1") == 429
-    assert login("секрет", "2.2.2.2") == 302
+
+def test_hourly_limit_per_address(tmp_path):
+    app = make(tmp_path, start=False, ip_hour=2)
+    c = enter(app)
+
+    def drop_all():
+        for jid in list(app.converter.jobs):
+            app.converter.drop(jid)
+    for code in (202, 202, 429):
+        assert send_from(c, "1.1.1.1") == code
+        drop_all()
+    assert send_from(c, "2.2.2.2") == 202
+    q = app.converter.recent["1.1.1.1"]
+    q[0] -= 3601  # час прошёл
+    assert send_from(c, "1.1.1.1") == 202
+
+
+def test_stored_results_limit(tmp_path, monkeypatch):
+    fake(tmp_path, monkeypatch, "open(out,'wb').write(b'x' * 100)\njson.dump({'total': 1}, open(rep, 'w'))")
+    c = enter(make(tmp_path, max_stored=100))
+    jid = send(c, docx()).json["id"]
+    wait(c, jid)
+    assert send(c, docx()).status_code == 503
+    call(c, "POST", f"/jobs/{jid}/file")
+    assert send(c, docx()).status_code == 202
 
 
 def test_download_once_then_deleted(tmp_path, monkeypatch):
-    fake(tmp_path, monkeypatch, "assert 'APP_PASSWORD' not in os.environ\nopen(out,'wb').write(open(src,'rb').read())\n"
+    fake(tmp_path, monkeypatch, "open(out,'wb').write(open(src,'rb').read())\n"
          "json.dump({'total': 1}, open(rep, 'w'))")
-    monkeypatch.setenv("APP_PASSWORD", "секрет")
     app = make(tmp_path)
     c = enter(app)
     jid = send(c, docx()).json["id"]

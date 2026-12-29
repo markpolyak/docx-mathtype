@@ -1,4 +1,4 @@
-# Установка — web/README.md. Рядом нужны gate.conf и .env (DOMAIN, APP_PASSWORD)
+# Установка — web/README.md. Рядом нужны gate.conf и .env (DOMAIN)
 x-common: &common
   restart: unless-stopped
   read_only: true
@@ -13,8 +13,6 @@ services:
     <<: *common
     image: ${IMAGE:-ghcr.io/markpolyak/docx-mathtype-web:latest}
     init: true
-    environment:
-      APP_PASSWORD: ${APP_PASSWORD:?задайте APP_PASSWORD в файле .env}
     # сети нет совсем: документ не сможет заставить LibreOffice обратиться наружу
     network_mode: none
     volumes:
