@@ -1,0 +1,61 @@
+# Проверка на чистой Windows: программы ставятся так же, как в README («Установка с нуля»)
+name: Windows
+on:
+  push:
+    branches: [main, windows-ci]
+    paths: ["src/**", "tests/**", "examples/**", "pyproject.toml", ".github/workflows/windows.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Программы (winget)
+        run: |
+          foreach ($id in "TheDocumentFoundation.LibreOffice", "JohnMacFarlane.Pandoc", "MiKTeX.MiKTeX", "oschwartz10612.Poppler") {
+            winget install --id $id --exact --source winget --silent --disable-interactivity --accept-package-agreements --accept-source-agreements
+            if ($LASTEXITCODE -ne 0) { throw "winget ${id}: код $LASTEXITCODE" }
+          }
+      - name: Шрифт STIX Two Math
+        run: |
+          $f = "$env:WINDIR\Fonts\STIXTwoMath-Regular.otf"
+          Invoke-WebRequest https://mirrors.ctan.org/fonts/stix2-otf/STIXTwoMath-Regular.otf -OutFile $f
+          New-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts" -Name "STIX Two Math (OpenType)" -Value "STIXTwoMath-Regular.otf" -Force | Out-Null
+      - name: PATH как в новом окне
+        run: |
+          foreach ($scope in "Machine", "User") {
+            [Environment]::GetEnvironmentVariable("Path", $scope) -split ";" | Where-Object { $_ } | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          }
+      - name: MiKTeX — доустановка пакетов без вопросов
+        run: initexmf --set-config-value "[MPM]AutoInstall=1"
+      - name: Версии
+        run: |
+          pandoc --version | Select-Object -First 1
+          xelatex --version | Select-Object -First 1
+          pdftoppm -v
+      - name: Установка утилиты
+        run: pip install . pytest
+      - name: Тесты (ни один не должен быть пропущен)
+        run: |
+          python -m pytest -v -rs tests | Tee-Object -Variable out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($out -match "\d+ skipped") { throw "есть пропущенные тесты" }
+      - name: Команда docx-mathtype, папка с кириллицей
+        run: |
+          New-Item -ItemType Directory "$env:RUNNER_TEMP\Статьи" | Out-Null
+          Copy-Item examples\пример.md "$env:RUNNER_TEMP\Статьи\статья.md"
+          docx-mathtype "$env:RUNNER_TEMP\Статьи\статья.md"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Test-Path "$env:RUNNER_TEMP\Статьи\статья_mt.docx")) { throw "нет результата" }
