@@ -22,9 +22,10 @@ COPY web/app.py web/job.py /app/web/
 COPY web/static /app/web/static
 COPY web/templates /app/web/templates
 
+# TMPDIR — на диске: загрузка до 20 МБ в маленький /tmp не поместится.
 # Times New Roman в Debian нет; Liberation Serif совпадает с ним по ширине знаков
 ENV PYTHONPATH=/app/src PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 LANG=C.UTF-8 HOME=/work \
-    WORK_DIR=/work FONT="Liberation Serif" LISTEN=unix:/run/web/web.sock
+    WORK_DIR=/work TMPDIR=/work FONT="Liberation Serif" LISTEN=unix:/run/web/web.sock
 USER app
 WORKDIR /work
 VOLUME /work

@@ -1,28 +1,53 @@
-# Установка и настройка прокси — web/README.md
+# Установка — web/README.md. Рядом нужны gate.conf и .env (DOMAIN, APP_PASSWORD)
+x-common: &common
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: {max-size: 1m, max-file: "3"}
+
 services:
   web:
+    <<: *common
     image: ${IMAGE:-ghcr.io/markpolyak/docx-mathtype-web:latest}
-    restart: unless-stopped
     init: true
     environment:
       APP_PASSWORD: ${APP_PASSWORD:?задайте APP_PASSWORD в файле .env}
-    # сети нет совсем: документ не сможет заставить LibreOffice обратиться наружу;
-    # прокси подключается через сокет run/web.sock
+    # сети нет совсем: документ не сможет заставить LibreOffice обратиться наружу
     network_mode: none
     volumes:
-      - ./run:/run/web
+      - run:/run/web
       - work:/work
-    read_only: true
     tmpfs:
       - /tmp:size=32m
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
     pids_limit: 200
     cpus: 1
     mem_limit: 600m
     memswap_limit: 900m
-    logging:
-      driver: json-file
-      options: {max-size: 1m, max-file: "3"}
+
+  gate:
+    <<: *common
+    image: ghcr.io/nginxinc/nginx-unprivileged:stable-alpine
+    depends_on: [web]
+    networks: [caddy-proxy]
+    volumes:
+      - run:/run/web:ro
+      - ./gate.conf:/etc/nginx/conf.d/default.conf:ro
+    tmpfs:
+      - /tmp:size=8m
+    pids_limit: 50
+    mem_limit: 64m
+    labels:
+      caddy: ${DOMAIN:?задайте DOMAIN в файле .env}
+      caddy.reverse_proxy: "{{upstreams 8080}}"
+      caddy.reverse_proxy.header_up: "X-Real-IP {remote_host}"
+
+networks:
+  caddy-proxy:
+    external: true
+
 volumes:
+  run:
   work:

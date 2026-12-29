@@ -1,6 +1,7 @@
 """Проверка запущенного сервиса: вход, загрузка, ожидание, скачивание.
 
-  python3 smoke.py run/web.sock документ.docx [результат.docx]     (пароль — в APP_PASSWORD)
+  python3 smoke.py АДРЕС документ.docx [результат.docx]     (пароль — в APP_PASSWORD)
+  АДРЕС: https://сайт, http://адрес:порт или путь к сокету
 """
 import http.client
 import json
@@ -24,9 +25,15 @@ class Conn(http.client.HTTPConnection):
         self.sock.connect(self.path)
 
 
-def main(sock, src, out="smoke_mt.docx"):
+def connect(where):
+    kind, _, host = where.rstrip("/").rpartition("://")
+    return {"https": http.client.HTTPSConnection, "http": http.client.HTTPConnection, "": Conn}[kind](
+        host, **({"timeout": 60} if kind else {}))
+
+
+def main(where, src, out="smoke_mt.docx"):
     def call(method, url, body=None, **headers):
-        c = Conn(sock)
+        c = connect(where)
         c.request(method, url, body, headers)
         r = c.getresponse()
         return r, r.read()
