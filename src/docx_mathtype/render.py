@@ -75,22 +75,61 @@ def normalize(tex):
     return t.strip()
 
 
-def _source(tex_list, font, math_font, size):
+# число с одной запятой между цифрами: 0,5 · 12,75
+# (запятая сразу после числа — знак препинания, если дальше не продолжается перечисление)
+NUM_COMMA = re.compile(r"(?<![\d,])(\d+),(\d+)(?!\d|,(?:\s|\\ )*(?:\d|\\[lc]?dots))")
+# пара чисел в скобках или в индексе — не десятичная дробь: [0,1] · (1,2) · x_{1,2}
+OPEN = re.compile(r"(\[|\(|\\lbrack|\\left[\[(]|[_^]\{)\s*$")
+CLOSE = re.compile(r"^\s*(\]|\)|\\rbrack|\\right[\])]|\})")
+
+
+def decimal_commas(tex):
+    """Десятичная запятая: 0,5 → 0{,}5, иначе TeX ставит после запятой пробел («0, 5»).
+    Не трогает пары в скобках ([0,1], (1,2)), индексы (x_{1,2}) и перечисления (1,2,3)."""
+    def sub(mo):
+        if OPEN.search(tex[:mo.start()]) and CLOSE.search(tex[mo.end():]):
+            return mo.group(0)
+        return mo.group(1) + "{,}" + mo.group(2)
+    return NUM_COMMA.sub(sub, tex)
+
+
+CYR = re.compile(r"[А-Яа-яЁё]+(?:[/-][А-Яа-яЁё]+)*")
+TEXT_GROUP = re.compile(r"\\(?:text|textit|textbf|textrm|mbox)\{[^{}]*\}")
+# знаки, которых нет в текстовых шрифтах, внутри \text{…} — в математический режим
+TEXT_SYMBOL = re.compile(r"[∀∃∈∉∑∏∫√∞∝≈≠≤≥≪≫⊂⊆∪∩∅∇∂→←↔⇒⇔‖∥⟨⟩⌊⌋⌈⌉×÷±·⋅−<>=+]|(?<![A-Za-zА-Яа-яЁё]{2})(?<![А-Яа-яЁё])-(?![A-Za-zА-Яа-яЁё]{2}|[А-Яа-яЁё])")
+
+
+def fix_text(tex):
+    """Кириллица вне \\text{…} → \\text{…} (в математическом шрифте её нет); математические
+    знаки внутри \\text{…} (обычный текст в формуле Word) → наружу."""
+    out, pos = [], 0
+    for mo in TEXT_GROUP.finditer(tex):
+        out.append(CYR.sub(lambda c: "\\text{" + c[0] + "}", tex[pos:mo.start()]))
+        out.append(TEXT_SYMBOL.sub(lambda c: "}" + c[0] + mo[0][:mo[0].index("{") + 1], mo[0]))
+        pos = mo.end()
+    out.append(CYR.sub(lambda c: "\\text{" + c[0] + "}", tex[pos:]))
+    return "".join(out)
+
+
+def _source(tex_list, font, math_font, sizes):
     pre = (PREAMBLE.replace("@FONT@", font).replace("@MATHFONT@", math_font)
            .replace("@PAD2@", _fmt(2 * PAD)).replace("@PAD@", _fmt(PAD))
-           .replace("@SIZE@", _fmt(size)).replace("@LEAD@", _fmt(round(size * 1.2))))
-    body = []
-    for t in tex_list:
+           .replace("@SIZE@", _fmt(sizes[0])).replace("@LEAD@", _fmt(round(sizes[0] * 1.2))))
+    body, cur = [], sizes[0]
+    for t, size in zip(tex_list, sizes):
+        if size != cur:
+            body.append("\\fontsize{%s}{%s}\\selectfont" % (_fmt(size), _fmt(round(size * 1.2))))
+            cur = size
         display = t.startswith("\\displaystyle ")
-        t = normalize(t)
+        t = fix_text(decimal_commas(normalize(t)))
         body.append("\\formula{$%s%s$}" % ("" if display else "\\textstyle ", t))
     return pre + "\n".join(body) + "\n\\end{document}\n"
 
 
-def _run(tex_list, work, font, math_font, size, name="eqs"):
+def _run(tex_list, work, font, math_font, sizes, name="eqs"):
     """Набрать формулы одним файлом: [(png, w, h, d)] или None, если xelatex упал."""
     src = work / f"{name}.tex"
-    src.write_text(_source(tex_list, font, math_font, size), encoding="utf-8")
+    src.write_text(_source(tex_list, font, math_font, sizes), encoding="utf-8")
     r = subprocess.run(["xelatex", "-interaction=nonstopmode", "-halt-on-error", src.name],
                        cwd=work, capture_output=True, text=True)
     if r.returncode != 0:
@@ -121,22 +160,33 @@ def font_ok(font, work: Path):
     return r.returncode == 0
 
 
+def missing_chars(work: Path):
+    """Знаки, которых не нашлось в шрифтах (на картинке их нет), — по журналам xelatex."""
+    out = set()
+    for log in Path(work).glob("eq*.log"):
+        text = log.read_text(encoding="utf-8", errors="replace").replace("\n", "")
+        out |= set(re.findall(r"Missing character: There is no (\S)", text))
+    return sorted(out)
+
+
 def render(tex_list, work: Path, font=FONT, math_font=MATH_FONT, size=SIZE):
-    """tex_list — TeX формул; None — формулы без TeX (картинки не будет)."""
+    """tex_list — TeX формул; None — формулы без TeX (картинки не будет).
+    size — кегль: число или список по формулам."""
+    sizes = list(size) if isinstance(size, (list, tuple)) else [size] * len(tex_list)
     work = Path(work)
     work.mkdir(parents=True, exist_ok=True)
     out = [(None, 0.0, 0.0, 0.0)] * len(tex_list)
     todo = [(k, t) for k, t in enumerate(tex_list) if t is not None]
     if not todo:
         return out
-    res = _run([t for _, t in todo], work, font, math_font, size)
+    res = _run([t for _, t in todo], work, font, math_font, [sizes[k] for k, _ in todo])
     if res is not None:
         for (k, _), r in zip(todo, res):
             out[k] = r
         return out
     # какая-то формула не набирается — по одной, чтобы найти её и набрать остальные
     for k, t in todo:
-        res = _run([t], work, font, math_font, size, name=f"eq{k:04d}")
+        res = _run([t], work, font, math_font, [sizes[k]], name=f"eq{k:04d}")
         if res is not None:
             out[k] = res[0]
     return out

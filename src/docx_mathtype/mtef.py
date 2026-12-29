@@ -43,6 +43,7 @@ REMAP = {
     0x27E8: (FN_SYMBOL, 0x2329),   # ⟨
     0x27E9: (FN_SYMBOL, 0x232A),   # ⟩
     0x2225: (FN_MTEXTRA, 0x2225),  # ∥
+    0x2016: (FN_MTEXTRA, 0x2225),  # ‖ — тем же знаком
     0x22EE: (FN_MTEXTRA, 0x22EE),  # ⋮
     0x22F1: (FN_MTEXTRA, 0x22F1),  # ⋱
     0x226A: (FN_MTEXTRA, 0x226A),  # ≪
@@ -210,7 +211,7 @@ def wanted_face(face, ch, sty):
     """Стиль Equation Editor для знака; sty — начертание в исходной формуле (None — неизвестно)."""
     if face in (1, 3, 8) and ch in SYMBOL_CHARS:
         return FN_SYMBOL
-    if sty in ("b", "bi") and is_latin(ch):
+    if sty in ("b", "bi") and (is_latin(ch) or 0x30 <= ch <= 0x39):
         return FN_VECTOR          # векторы и матрицы — прямой полужирный
     if sty == "p" and face == 3 and is_latin(ch):
         return FN_FUNCTION        # прямые: T транспонирования, ln, exp, arg min, MSE…

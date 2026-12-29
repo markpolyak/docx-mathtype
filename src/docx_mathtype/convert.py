@@ -22,6 +22,7 @@ import re
 import subprocess
 import tempfile
 import zipfile
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -42,6 +43,9 @@ CT = "http://schemas.openxmlformats.org/package/2006/content-types"
 
 # части документа, в которых ищутся формулы (колонтитулы и надписи — пока нет)
 PARTS = ("word/document.xml", "word/footnotes.xml", "word/endnotes.xml")
+# функции, которые pandoc записывает командами TeX (\\sin, \\max …) — их буквы уже прямые
+OPERATORS = set("arccos arcsin arctan arg cos cosh cot coth csc deg det dim exp gcd hom inf ker lg "
+                "lim liminf limsup ln log max min Pr sec sin sinh sup tan tanh".split())
 MARK = "⟦{}⟧"  # метка абзаца во временном .docx: ⟦k⟧ — номер формулы
 
 SHAPETYPE = (
@@ -88,10 +92,47 @@ class Report:
         return s
 
 
-def ole_run(k, rid_img, rid_ole, w, h, d, prog_id, first):
+def first_shape_id(roots):
+    """Свободный номер фигуры _x0000_iN: в документе уже могут быть объекты (Visio, MathType)."""
+    used = [int(n) for root in roots.values() for el in root.iter(q(V, "shape"))
+            for n in re.findall(r"^_x0000_i(\d+)$", el.get("id") or "")]
+    return max([1024, *used]) + 1
+
+
+# элементы w:pPr, которые по схеме стоят после w:jc
+AFTER_JC = {q(W, t) for t in ("textDirection", "textAlignment", "textboxTightWrap", "outlineLvl",
+                              "divId", "cnfStyle", "rPr", "sectPr", "pPrChange")}
+
+
+def align_display(para, mp):
+    """Абзац только с выделенной формулой: выравнивание как у формулы Word (m:jc, обычно по центру)
+    — Word не смотрит на выравнивание и красную строку самого абзаца."""
+    mjc = mp.find(f"{q(M, 'oMathParaPr')}/{q(M, 'jc')}")
+    val = {"left": "left", "right": "right"}.get(mjc.get(q(M, "val")) if mjc is not None else None, "center")
+    ppr = para.find(q(W, "pPr"))
+    if ppr is None:
+        ppr = etree.Element(q(W, "pPr"))
+        para.insert(0, ppr)
+    jc = ppr.find(q(W, "jc"))
+    if jc is None:
+        jc = etree.Element(q(W, "jc"))
+        after = next((el for el in ppr if el.tag in AFTER_JC), None)
+        if after is not None:
+            after.addprevious(jc)
+        else:
+            ppr.append(jc)
+    jc.set(q(W, "val"), val)
+    ind = ppr.find(q(W, "ind"))
+    if ind is not None:
+        for name in ("firstLine", "firstLineChars"):
+            if ind.get(q(W, name)) is not None:
+                ind.set(q(W, name), "0")
+
+
+def ole_run(k, rid_img, rid_ole, w, h, d, prog_id, first, base=1025):
     """Фрагмент Word с объектом формулы: ширина w, высота над базовой линией h, глубина d (pt).
     Формула опускается на глубину — базовая линия совпадает с текстом."""
-    shape_id = f"_x0000_i{1025 + k}"
+    shape_id = f"_x0000_i{base + k}"
     tot = h + d
     xml = (
         f'<w:r xmlns:w="{W}" xmlns:v="{V}" xmlns:o="{O}" xmlns:r="{R}">'
@@ -133,14 +174,82 @@ def theme_font(parts, ref):
     return el.get("typeface") if el is not None and el.get("typeface") else None
 
 
+def _default_style(st, child=None):
+    """Стиль абзаца по умолчанию (w:default="1") или его дочерний элемент."""
+    for s in st.iter(q(W, "style")):
+        if s.get(q(W, "type")) == "paragraph" and s.get(q(W, "default")) in ("1", "true", "on"):
+            return s if child is None else s.find(q(W, child))
+    return None
+
+
+def formula_sizes(parts, formulas, default):
+    """Кегль каждой формулы: заданный у её знаков, иначе из стиля абзаца (с учётом basedOn),
+    иначе default — кегль основного текста."""
+    styles = {}
+    if "word/styles.xml" in parts:
+        for s in etree.fromstring(parts["word/styles.xml"]).iter(q(W, "style")):
+            based, sz = s.find(q(W, "basedOn")), s.find(f"{q(W, 'rPr')}/{q(W, 'sz')}")
+            styles[s.get(q(W, "styleId"))] = (based.get(q(W, "val")) if based is not None else None,
+                                              int(sz.get(q(W, "val"))) / 2 if sz is not None else None)
+    out = []
+    for f in formulas:
+        count = Counter()
+        for r in f.om.iter(q(M, "r")):
+            sz = r.find(f"{q(W, 'rPr')}/{q(W, 'sz')}")
+            n = sum(len(t.text or "") for t in r.iter(q(M, "t")))
+            count[int(sz.get(q(W, "val"))) / 2 if sz is not None else None] += n
+        size = count.most_common(1)[0][0] if count else None
+        para = next((a for a in f.om.iterancestors(q(W, "p"))), None)
+        ps = para.find(f"{q(W, 'pPr')}/{q(W, 'pStyle')}") if para is not None else None
+        name, seen = ps.get(q(W, "val")) if ps is not None else None, set()
+        while size is None and name in styles and name not in seen:
+            seen.add(name)
+            name, size = styles[name]
+        out.append(size or default)
+    return out
+
+
+def upright(tex, src):
+    """Прямые буквы формулы Word (m:sty = p): pandoc их начертание теряет → \\mathrm{…}.
+    Буквы TeX и исходной формулы (src — omml_chars) сопоставляются по порядку; если порядок
+    не совпал, TeX возвращается без изменений."""
+    letters = [(c, sty == "p" and not scr) for c, sty, scr, _ in src if c.isascii() and c.isalpha()]
+    out, i, styled, depth = [], 0, [], 0
+    for tok in re.findall(r"\\(?:begin|end)\{[^{}]*\}|\\[A-Za-z]+|\\.|[A-Za-z]|[^A-Za-z\\]", tex, re.S):
+        if re.fullmatch(r"[A-Za-z]", tok):
+            if i >= len(letters) or letters[i][0] != tok:
+                return tex
+            if letters[i][1] and not styled:
+                tok = "\\mathrm{" + tok + "}"
+            i += 1
+        elif re.fullmatch(r"\\[A-Za-z]+", tok):
+            name = tok[1:]
+            if "".join(c for c, _ in letters[i:i + len(name)]) == name and name in OPERATORS:
+                i += len(name)
+        elif tok == "{":
+            depth += 1
+            if out and re.fullmatch(r"\\(math[a-z]+|text[a-z]*|boldsymbol|operatorname|mbox)", out[-1]):
+                styled.append(depth)
+        elif tok == "}":
+            if styled and styled[-1] == depth:
+                styled.pop()
+            depth -= 1
+        out.append(tok)
+    if i != len(letters):
+        return tex
+    return re.sub(r"(?:\\mathrm\{[A-Za-z]\}){2,}",
+                  lambda m: "\\mathrm{" + re.sub(r"\\mathrm\{(.)\}", r"\1", m[0]) + "}", "".join(out))
+
+
 def doc_font(parts):
-    """Шрифт и кегль основного текста: стиль Normal, иначе docDefaults; None — не найдено."""
+    """Шрифт и кегль основного текста: стиль абзаца по умолчанию («Обычный»; его styleId в русском
+    Word — «a», «a1»…), иначе docDefaults; None — не найдено."""
     if "word/styles.xml" not in parts:
         return None, None
     st = etree.fromstring(parts["word/styles.xml"])
     font = size = None
     for rpr in (st.find(f"{q(W, 'docDefaults')}/{q(W, 'rPrDefault')}/{q(W, 'rPr')}"),
-                st.find(f"{q(W, 'style')}[@{q(W, 'styleId')}='Normal']/{q(W, 'rPr')}")):
+                _default_style(st, "rPr")):
         if rpr is None:
             continue
         f = rpr.find(q(W, "rFonts"))
@@ -152,6 +261,27 @@ def doc_font(parts):
         if s is not None and s.get(q(W, "val")):
             size = int(s.get(q(W, "val"))) / 2
     return font, size
+
+
+def split_styled_runs(om):
+    """Прогон рукописных или контурных букв со знаками («𝒟={(») — на два: буквы и остальное.
+    Иначе LibreOffice теряет всё, что стоит после таких скобок."""
+    for r in list(om.iter(q(M, "r"))):
+        scr, ts = r.find(f"{q(M, 'rPr')}/{q(M, 'scr')}"), r.findall(q(M, "t"))
+        if scr is None or len(ts) != 1:
+            continue
+        chunks = re.findall(r"[^\W_]+|[\W_]+", ts[0].text or "")
+        if len(chunks) < 2:
+            continue
+        for chunk in chunks:
+            new = copy.deepcopy(r)
+            new.tail = None
+            new.find(q(M, "t")).text = chunk
+            if not chunk[0].isalnum():
+                rpr = new.find(q(M, "rPr"))
+                rpr.remove(rpr.find(q(M, "scr")))
+            r.addprevious(new)
+        r.getparent().remove(r)
 
 
 def formulas_docx(parts, roots, formulas, path):
@@ -173,6 +303,7 @@ def formulas_docx(parts, roots, formulas, path):
         r = etree.SubElement(p, q(W, "r"))
         etree.SubElement(r, q(W, "t")).text = MARK.format(k) + " "
         om = copy.deepcopy(f.om)
+        split_styled_runs(om)
         if f.display:
             mp = etree.SubElement(p, q(M, "oMathPara"))
             mp.append(om)
@@ -197,6 +328,8 @@ def tex_from_pandoc(docx, n):
         for b in blocks:
             if b["t"] in ("Para", "Plain"):
                 yield b["c"]
+            elif b["t"] == "Header":  # формула в заголовке
+                yield b["c"][2]
             elif b["t"] == "Div":
                 yield from inlines(b["c"][1])
 
@@ -250,7 +383,9 @@ def convert(src, out, tex=None, hook=None, font=None, size=None, math_font=rende
         return rep
 
     dfont, dsize = doc_font(parts)
-    font, size = font or dfont or render.FONT, size or dsize or render.SIZE
+    font = font or dfont or render.FONT
+    sizes = [size] * len(formulas) if size else formula_sizes(parts, formulas, dsize or render.SIZE)
+    shape_base = first_shape_id(roots)
 
     with tempfile.TemporaryDirectory(dir=workdir) as tmp:
         tmp = Path(tmp)
@@ -260,7 +395,8 @@ def convert(src, out, tex=None, hook=None, font=None, size=None, math_font=rende
             if len(tex) != len(formulas):
                 raise RuntimeError(f"формул в документе {len(formulas)}, TeX в списке {len(tex)}")
         else:
-            tex = tex_from_pandoc(only, len(formulas))
+            tex = [t and upright(t, mtef_tree.omml_chars(f.om))
+                   for f, t in zip(formulas, tex_from_pandoc(only, len(formulas)))]
         for f, t in zip(formulas, tex):
             f.tex = t
 
@@ -273,8 +409,12 @@ def convert(src, out, tex=None, hook=None, font=None, size=None, math_font=rende
         if font != render.FONT and not render.font_ok(font, tmp / "render"):
             log(f"шрифт «{font}» не найден xelatex — картинки шрифтом {render.FONT}")
             font = render.FONT
-        log(f"xelatex: картинки формул ({font}, {math_font}, {size:g} пт)")
-        previews = render.render([f.tex for f in formulas], tmp / "render", font, math_font, size)
+        log(f"xelatex: картинки формул ({font}, {math_font}, "
+            + ", ".join(f"{s:g}" for s in sorted(set(sizes))) + " пт)")
+        previews = render.render([f.tex for f in formulas], tmp / "render", font, math_font, sizes)
+        lost = render.missing_chars(tmp / "render")
+        if lost:
+            log("ВНИМАНИЕ: на картинках нет знаков (их нет в шрифтах): " + " ".join(lost))
 
         names = set(parts)
         n_ole = free_index(names, "word/embeddings/oleObject{}.bin") - 1
@@ -292,7 +432,8 @@ def convert(src, out, tex=None, hook=None, font=None, size=None, math_font=rende
             new = hook(k, f.tex, native, f.om) if hook else None
             if new is None:
                 new = mtef_tree.fix(native, src_chars)
-            if similar(native, src_chars) < 0.5:
+            if similar(native, src_chars) < 0.5 or any(
+                    acc and acc not in mtef_tree.ACCENTS for *_, acc in src_chars):
                 rep.mismatched.append(k)
             streams["Equation Native"] = new
             prog_id = libreoffice.ole_class(streams["\x01CompObj"])
@@ -309,7 +450,7 @@ def convert(src, out, tex=None, hook=None, font=None, size=None, math_font=rende
             rid_ole, rid_img = f"rIdEqOle{n_ole}", f"rIdEqImg{n_img}"
             etree.SubElement(rels[rn], q(PKG, "Relationship"), Id=rid_ole, Type=REL_OLE, Target=base + ole_name)
             etree.SubElement(rels[rn], q(PKG, "Relationship"), Id=rid_img, Type=REL_IMG, Target=base + img_name)
-            objects[k] = ole_run(k, rid_img, rid_ole, w, h, d, prog_id, f.part not in first_in_part)
+            objects[k] = ole_run(k, rid_img, rid_ole, w, h, d, prog_id, f.part not in first_in_part, shape_base)
             first_in_part.add(f.part)
 
         # замена: формула в строке — на месте m:oMath; выделенная — весь m:oMathPara (строки
@@ -342,13 +483,7 @@ def convert(src, out, tex=None, hook=None, font=None, size=None, math_font=rende
             para = mp.getparent()
             mp.getparent().remove(mp)
             if para is not None and para.tag == q(W, "p") and not "".join(para.itertext()).strip():
-                ppr = para.find(q(W, "pPr"))
-                if ppr is None:
-                    ppr = etree.Element(q(W, "pPr"))
-                    para.insert(0, ppr)
-                if ppr.find(q(W, "jc")) is None:
-                    jc = etree.SubElement(ppr, q(W, "jc"))
-                    jc.set(q(W, "val"), "center")
+                align_display(para, mp)
         rep.converted = sum(1 for f in formulas if f.done)
 
     for part in {f.part for f in formulas if f.done}:  # остальные части — байт в байт как были

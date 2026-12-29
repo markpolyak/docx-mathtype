@@ -35,10 +35,14 @@ FONT_BB = (3, 0, "Euclid Math Two")          # контурные (\mathbb), к�
 SCRIPT_CODES = {"B": 0x212C, "E": 0x2130, "F": 0x2131, "H": 0x210B, "I": 0x2110,
                 "L": 0x2112, "M": 0x2133, "R": 0x211B}
 BB_BASE = 0xF080  # контурные A–Z в MTCode
+SCRIPT_BASE = 0xF100  # рукописные A–Z в MTCode (у которых нет своего кода в Юникоде: 𝒟, 𝒩 …)
 # надстрочные знаки (m:acc в OMML) → украшения MTEF v3; LibreOffice их теряет.
 # Черта 17 проверена в MathType 6.8 (mtef_manual.bar), шапка 9 и тильда 8 — по спецификации MTEF.
 ACCENTS = {"\u0302": 9, "^": 9, "\u02c6": 9, "\u0303": 8, "~": 8, "\u02dc": 8,
-           "\u203e": 17, "\u0304": 17, "\u00af": 17}
+           "\u203e": 17, "\u0304": 17, "\u00af": 17, "\u0305": 17,
+           "\u0307": 2, "\u02d9": 2, "\u0308": 3, "\u00a8": 3, "\u20db": 4,  # точки: ẋ, ẍ
+           "\u20d7": 11, "\u20d6": 12, "\u20e1": 13}                        # стрелки
+INVISIBLE = range(0x2061, 0x2065)  # невидимые знаки Word (применение функции и т. п.)
 
 SPACE = 0x20
 # пробелы из TeX, которые LibreOffice теряет: \quad (U+2001) и тонкий (U+2009, \,)
@@ -258,10 +262,10 @@ def fix(native, src):
 
     for (r, _), inf in zip(chars, info):
         sty, scr, acc = inf if inf else (None, None, None)
-        if acc and not (r.opt & XF_EMBELL):
+        if acc in ACCENTS and not (r.opt & XF_EMBELL):
             # запись EMBELL: код украшения и END, затем END списка (как в mtef_manual.bar)
             r.opt |= XF_EMBELL
-            r.kids = [Rec(EMBELL, head=bytes([ACCENTS.get(acc, 9), 0]))]
+            r.kids = [Rec(EMBELL, head=bytes([ACCENTS[acc], 0]))]
         if sty == "bs":
             r.face, r.ch = 1, ord("\\")
             continue
@@ -269,6 +273,16 @@ def fix(native, src):
         if scr == "script" and c in SCRIPT_CODES:
             r.face, r.ch = -FONT_SCRIPT[0], SCRIPT_CODES[c]
             fonts.add(FONT_SCRIPT)
+            continue
+        if scr == "script" and "A" <= c <= "Z":
+            r.face, r.ch = -FONT_SCRIPT[0], SCRIPT_BASE + ord(c) - ord("A")
+            fonts.add(FONT_SCRIPT)
+            continue
+        if scr == "script" and c == "l":
+            r.face, r.ch = mtef.REMAP[0x2113]  # ℓ — MT Extra
+            continue
+        if 0x400 <= r.ch < 0x500:
+            r.face = 1  # кириллица — стилем «текст» (прямым), так проверено в MathType
             continue
         if scr == "double-struck" and c == "R":
             r.face, r.ch = mtef.REMAP[0x211D]  # ℝ — MT Extra, проверено
@@ -285,6 +299,13 @@ def fix(native, src):
             r.face, r.ch = mtef.REMAP[r.ch]
         elif r.face > 0:
             r.face = mtef.wanted_face(r.face, r.ch, sty)
+
+    # дефис с клавиатуры в формуле Word — минус; дефис внутри слова остаётся
+    text = [chr(r.ch) for r, _ in chars]
+    for j, (r, _) in enumerate(chars):
+        if text[j] == "-" and not ("".join(text[max(j - 2, 0):j]).isalpha() and j > 1
+                                   and "".join(text[j + 1:j + 3]).isalpha()):
+            r.face, r.ch = mtef.FN_SYMBOL, 0x2212
 
     # пробелы: в список с меньшей вложенностью — после предыдущего знака или перед следующим
     for j, n in sorted(inserts, reverse=True):
@@ -308,6 +329,10 @@ def fix(native, src):
     for r in list(tree.iter()):
         if r.typ == PILE and _drop_amp(r.kids):
             r.head = bytes([PILE_RELATIONAL]) + r.head[1:]
+
+    for r, lst in chars:
+        if r.ch in INVISIBLE:
+            lst[:] = [x for x in lst if x is not r]
 
     # объявления шрифтов — в начало первого списка записей
     for num, style, name in sorted(fonts):
