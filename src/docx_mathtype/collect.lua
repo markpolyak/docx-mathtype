@@ -8,7 +8,9 @@ function Pandoc(doc)
   out = pandoc.utils.stringify(out)
   doc.meta["docx-mathtype-collect"] = nil
   local list = {}
-  doc.blocks:walk({ Math = function(el)
+  -- описание картинки (alt) повторяет подпись рисунка, а в .docx идёт простым текстом —
+  -- формулы в нём не считаются
+  doc.blocks:walk({ Image = function(el) el.caption = {}; return el end }):walk({ Math = function(el)
     local t = el.text:gsub("^%s+", ""):gsub("%s+$", "")
     if el.mathtype == "DisplayMath" then t = "\\displaystyle " .. t end
     list[#list + 1] = t

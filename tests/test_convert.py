@@ -159,6 +159,18 @@ def test_markdown(tmp_path):
     assert omml_left(tmp_path / "md.docx") == 0
 
 
+@pytest.mark.skipif(not shutil.which("pandoc"), reason="нужен pandoc")
+def test_formula_in_figure_caption(tmp_path):
+    """Подпись рисунка у pandoc хранится дважды (подпись и описание картинки) — формула одна."""
+    png = zipfile.ZipFile(DATA.parent.parent / "examples" / "пример_mt.docx").read("word/media/eq1.png")
+    (tmp_path / "p.png").write_bytes(png)
+    md = tmp_path / "f.md"
+    md.write_text("Текст $a$.\n\n![Кривая $x^2$](p.png)\n\nСтрока ![рис. $y$](p.png) и $b$.\n", encoding="utf-8")
+    tex = pandoc.to_docx(md, tmp_path / "f.docx")
+    assert tex == ["a", "x^2", "b"]
+    assert omml_left(tmp_path / "f.docx") == 3
+
+
 @integration
 def test_latex(tmp_path):
     omml = tmp_path / "tex_omml.docx"
