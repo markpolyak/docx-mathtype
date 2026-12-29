@@ -41,6 +41,9 @@ def main(argv=None):
     ap.add_argument("--pandoc-arg", action="append", default=[], help="доп. аргумент pandoc (повторяемый)")
     ap.add_argument("--keep-omml", help="сохранить промежуточный .docx с формулами Word (вход .md/.tex)")
     a = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):  # знак, которого нет в кодировке консоли, — не ошибка
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
 
     src = Path(a.input)
     out = Path(a.output) if a.output else src.with_name(src.stem + "_mt.docx")

@@ -320,7 +320,7 @@ def formulas_docx(parts, roots, formulas, path):
 def tex_from_pandoc(docx, n):
     """TeX формул временного .docx: формула k — в абзаце с меткой ⟦k⟧; None — pandoc не смог."""
     r = subprocess.run(["pandoc", "-f", "docx", "-t", "json", str(docx)],
-                       capture_output=True, text=True, check=True)
+                       capture_output=True, encoding="utf-8", check=True)
     doc = json.loads(r.stdout)
     tex = [None] * n
 

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
-from docx_mathtype import convert, mtef_tree, pandoc
+from docx_mathtype import convert, libreoffice, mtef_tree, pandoc
 from docx_mathtype.cfb import CFB
 from docx_mathtype.convert import align_display, doc_font, first_shape_id, upright
 from docx_mathtype.render import decimal_commas, fix_text, normalize, styled_greek
@@ -82,6 +82,17 @@ def test_doc_font_localized_style_id():
               '<w:style w:type="paragraph" w:default="1" w:styleId="a1"><w:rPr>'
               '<w:rFonts w:ascii="Times New Roman"/><w:sz w:val="24"/></w:rPr></w:style></w:styles>')
     assert doc_font({"word/styles.xml": styles.encode()}) == ("Times New Roman", 12.0)
+
+
+def test_soffice_windows_folder(tmp_path, monkeypatch):
+    exe = tmp_path / "LibreOffice" / "program" / "soffice.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    monkeypatch.delenv("SOFFICE", raising=False)
+    monkeypatch.setenv("ProgramFiles", str(tmp_path))
+    assert str(exe) in list(libreoffice.candidates())
+    monkeypatch.setattr(libreoffice, "candidates", lambda: iter([None, "нет-такой-программы", str(exe)]))
+    assert libreoffice.soffice() == str(exe)
 
 
 def test_first_shape_id():

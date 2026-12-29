@@ -15,7 +15,9 @@ function Pandoc(doc)
     if el.mathtype == "DisplayMath" then t = "\\displaystyle " .. t end
     list[#list + 1] = t
   end })
-  local f = assert(io.open(out, "w"))
+  -- Windows: путь с кириллицей io.open может не открыть — тогда TeX берётся из формул Word
+  local f = io.open(out, "w")
+  if not f then return doc end
   f:write(pandoc.json.encode(list))
   f:close()
   return doc

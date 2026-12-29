@@ -20,6 +20,7 @@ python -m docx_mathtype статья.tex -o статья.docx --reference-doc о
 python -m docx_mathtype заметки.md --pandoc-arg=--toc
 ```
 
+Как установить всё нужное на новом компьютере — в разделе «Установка с нуля».
 Без установки: `PYTHONPATH=путь/к/docx-mathtype/src python -m docx_mathtype …`;
 с установкой: `pip install -e путь/к/docx-mathtype`, затем команда `docx-mathtype …`.
 
@@ -39,6 +40,87 @@ python -m docx_mathtype заметки.md --pandoc-arg=--toc
 Нужны: Python 3.10+ с `lxml`; **LibreOffice** (`soffice`; путь можно задать переменной
 `SOFFICE`); **pandoc**; **xelatex** (TeX Live) с шрифтами Times New Roman и STIX Two Math и
 `pdftoppm` (poppler).
+
+## Установка с нуля
+
+Word и MathType для конвертации не нужны. Программы вместе занимают около 5 ГБ. Файл `.doc`
+сначала сохраните в Word как `.docx`.
+
+### macOS
+
+1. Установите [Homebrew](https://brew.sh) — одной командой с его сайта, в «Терминале».
+2. Установите программы:
+
+   ```
+   brew install python pandoc poppler
+   brew install --cask libreoffice basictex
+   ```
+
+3. Откройте новое окно «Терминала» и доустановите пакет TeX:
+
+   ```
+   sudo tlmgr update --self
+   sudo tlmgr install unicode-math
+   ```
+
+4. Установите утилиту:
+
+   ```
+   python3 -m venv ~/docx-mathtype
+   ~/docx-mathtype/bin/pip install https://github.com/markpolyak/docx-mathtype/archive/refs/heads/main.zip
+   ```
+
+5. Запустите её (исходный файл не меняется, рядом появится `статья_mt.docx`):
+
+   ```
+   ~/docx-mathtype/bin/docx-mathtype статья.docx
+   ```
+
+Шрифты Times New Roman и STIX Two Math в macOS обычно уже есть.
+
+### Windows
+
+**На Windows утилита пока не проверена**; команды — для PowerShell.
+
+1. Установите программы:
+
+   ```
+   winget install Python.Python.3.12
+   winget install TheDocumentFoundation.LibreOffice
+   winget install JohnMacFarlane.Pandoc
+   winget install MiKTeX.MiKTeX
+   winget install oschwartz10612.Poppler
+   ```
+
+2. Скачайте шрифт [STIXTwoMath-Regular.otf](https://mirrors.ctan.org/fonts/stix2-otf/STIXTwoMath-Regular.otf)
+   (архив CTAN), откройте файл и нажмите «Установить».
+3. Откройте новое окно PowerShell и разрешите MiKTeX самому доустанавливать пакеты:
+
+   ```
+   initexmf --set-config-value "[MPM]AutoInstall=1"
+   ```
+
+4. Установите утилиту:
+
+   ```
+   py -3.12 -m venv $HOME\docx-mathtype
+   & $HOME\docx-mathtype\Scripts\pip install https://github.com/markpolyak/docx-mathtype/archive/refs/heads/main.zip
+   ```
+
+5. Запустите её (первый запуск долгий: MiKTeX скачивает пакеты):
+
+   ```
+   & $HOME\docx-mathtype\Scripts\docx-mathtype статья.docx
+   ```
+
+LibreOffice ищется в `Program Files`; если он в другой папке, укажите путь:
+`$env:SOFFICE = "D:\LibreOffice\program\soffice.exe"`.
+
+### Если не работает
+
+- Команды `pandoc`, `xelatex --version` и `pdftoppm -v` должны запускаться в том же окне. Если
+  команда не найдена, откройте новое окно или проверьте, что программа есть в `PATH`.
+- «xelatex не набрал TeX» у всех формул — нет шрифта STIX Two Math или пакета `unicode-math`.
 
 ## Как это устроено
 

@@ -15,9 +15,17 @@ import subprocess
 from pathlib import Path
 
 
+def candidates():
+    """Где искать LibreOffice: SOFFICE, PATH, обычные папки установки macOS и Windows."""
+    yield os.environ.get("SOFFICE")
+    yield from ("soffice", "libreoffice", "/Applications/LibreOffice.app/Contents/MacOS/soffice")
+    for var in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"):
+        if os.environ.get(var):
+            yield str(Path(os.environ[var]) / "LibreOffice" / "program" / "soffice.exe")
+
+
 def soffice():
-    for name in (os.environ.get("SOFFICE"), "soffice", "libreoffice",
-                 "/Applications/LibreOffice.app/Contents/MacOS/soffice"):
+    for name in candidates():
         if name and (shutil.which(name) or Path(name).is_file()):
             return shutil.which(name) or name
     raise RuntimeError("не найден LibreOffice (soffice); путь можно задать переменной SOFFICE")

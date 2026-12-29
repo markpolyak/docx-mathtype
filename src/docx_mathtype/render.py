@@ -142,11 +142,11 @@ def _run(tex_list, work, font, math_font, sizes, name="eqs"):
     src = work / f"{name}.tex"
     src.write_text(_source(tex_list, font, math_font, sizes), encoding="utf-8")
     r = subprocess.run(["xelatex", "-interaction=nonstopmode", "-halt-on-error", src.name],
-                       cwd=work, capture_output=True, text=True)
+                       cwd=work, capture_output=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         return None
     dims = [tuple(map(pt, line.split(",")))
-            for line in (work / f"{name}.dims").read_text().splitlines()]
+            for line in (work / f"{name}.dims").read_text(encoding="utf-8").splitlines()]
     if len(dims) != len(tex_list):
         raise RuntimeError(f"render: формул {len(tex_list)}, размеров {len(dims)}")
     for old in work.glob(f"{name}-*.png"):
@@ -167,7 +167,7 @@ def font_ok(font, work: Path):
     src.write_text("\\documentclass{article}\\usepackage{fontspec}\\setmainfont{%s}"
                    "\\begin{document}x\\end{document}\n" % font, encoding="utf-8")
     r = subprocess.run(["xelatex", "-interaction=nonstopmode", "-halt-on-error", src.name],
-                       cwd=work, capture_output=True, text=True)
+                       cwd=work, capture_output=True, encoding="utf-8", errors="replace")
     return r.returncode == 0
 
 
