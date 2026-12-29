@@ -470,7 +470,7 @@ def convert(src, out, tex=None, hook=None, font=None, size=None, math_font=rende
                 for j in members:
                     if j not in objects:
                         continue
-                    rep.skipped.append((j, "в выделенной формуле есть строка, которую не удалось перевести"))
+                    rep.skipped.append((j, "в выделенной формуле есть строка, которую не удалось конвертировать"))
                     del objects[j]
                 continue
             for i, j in enumerate(members):

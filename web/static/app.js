@@ -44,7 +44,7 @@ async function poll(id) {
       continue;
     }
     if (s.state === "queued") show(s.ahead ? `В очереди, перед вами файлов: ${s.ahead}.` : "В очереди.");
-    else if (s.state === "running") show("Перевожу формулы. Обычно это занимает меньше минуты.");
+    else if (s.state === "running") show("Конвертирую формулы. Обычно это занимает меньше минуты.");
     else if (s.state === "error") throw new Error(s.error);
     else return s;
   }
@@ -52,12 +52,12 @@ async function poll(id) {
 
 function result(s) {
   const r = s.report, details = [];
-  if (!r.total) return show("В документе нет формул Word: переводить нечего.");
+  if (!r.total) return show("В документе нет формул Word: конвертировать нечего.");
   if (r.skipped.length) details.push("Остались формулами Word: " + r.skipped.map(([k, why]) => `№ ${k} (${why})`).join("; "));
   if (r.mismatched.length) details.push("Проверьте в MathType формулы № " + r.mismatched.join(", ") + ": знаки могли измениться.");
   details.push(...r.warnings);
   if (details.length) details.push("Номера — по порядку в документе: сначала основной текст, затем сноски.");
-  show(`Готово. Переведено формул: ${r.converted} из ${r.total}.`, { details, ready: true });
+  show(`Готово. Сконвертировано формул: ${r.converted} из ${r.total}.`, { details, ready: true });
 }
 
 async function send(f) {
