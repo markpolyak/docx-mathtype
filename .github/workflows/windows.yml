@@ -18,8 +18,8 @@ jobs:
       run:
         shell: pwsh
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
       - name: Программы (winget)
@@ -33,10 +33,10 @@ jobs:
           $f = "$env:WINDIR\Fonts\STIXTwoMath-Regular.otf"
           Invoke-WebRequest https://mirrors.ctan.org/fonts/stix2-otf/STIXTwoMath-Regular.otf -OutFile $f
           New-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts" -Name "STIX Two Math (OpenType)" -Value "STIXTwoMath-Regular.otf" -Force | Out-Null
-      - name: PATH как в новом окне
+      - name: PATH как в новом окне  # кроме WindowsApps: там заглушка python из Microsoft Store
         run: |
           foreach ($scope in "Machine", "User") {
-            [Environment]::GetEnvironmentVariable("Path", $scope) -split ";" | Where-Object { $_ } | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+            [Environment]::GetEnvironmentVariable("Path", $scope) -split ";" | Where-Object { $_ -and $_ -notmatch "WindowsApps" } | Out-File $env:GITHUB_PATH -Append -Encoding utf8
           }
       - name: MiKTeX — доустановка пакетов без вопросов
         run: initexmf --set-config-value "[MPM]AutoInstall=1"

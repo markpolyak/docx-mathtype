@@ -15,8 +15,16 @@ from docx_mathtype.render import decimal_commas, fix_text, normalize, styled_gre
 
 DATA = Path(__file__).with_name("data")
 M = "http://schemas.openxmlformats.org/officeDocument/2006/math"
-TOOLS = all(shutil.which(t) for t in ("pandoc", "xelatex", "pdftoppm")) and (
-    shutil.which("soffice") or Path("/Applications/LibreOffice.app/Contents/MacOS/soffice").is_file())
+
+
+def has_libreoffice():
+    try:
+        return bool(libreoffice.soffice())
+    except RuntimeError:
+        return False
+
+
+TOOLS = all(shutil.which(t) for t in ("pandoc", "xelatex", "pdftoppm")) and has_libreoffice()
 integration = pytest.mark.skipif(not TOOLS, reason="нужны LibreOffice, pandoc, xelatex, pdftoppm")
 
 
