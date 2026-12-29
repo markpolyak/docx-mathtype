@@ -80,7 +80,8 @@ Word и MathType для конвертации не нужны. Программ
 
 ### Windows
 
-**На Windows утилита пока не проверена**; команды — для PowerShell.
+Команды — для PowerShell. Тесты проходят на чистой Windows Server 2025 в GitHub Actions
+(`.github/workflows/windows.yml`).
 
 1. Установите программы:
 
