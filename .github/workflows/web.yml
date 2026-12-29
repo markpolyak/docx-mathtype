@@ -1,0 +1,50 @@
+# Веб-сервис: тесты, сборка образа, проверка контейнера с рабочими ограничениями; из main — публикация
+name: Web
+on:
+  push:
+    branches: [main, web]
+    paths: ["src/**", "web/**", "examples/**", ".dockerignore", ".github/workflows/web.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  IMAGE: ghcr.io/markpolyak/docx-mathtype-web:latest
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Сборка
+        run: docker build -f web/Dockerfile -t "$IMAGE" .
+      - name: Размер образа
+        run: docker image inspect "$IMAGE" --format '{{.Size}}' | numfmt --to=iec
+      - name: Тесты в образе
+        run: >
+          docker run --rm --user root -v "$PWD:/repo:ro" -w /repo "$IMAGE"
+          sh -c 'apt-get update -qq && apt-get install -qqy --no-install-recommends python3-pytest >/dev/null
+          && python3 -m pytest -q -rs -p no:cacheprovider web'
+      - name: Контейнер с рабочими ограничениями
+        working-directory: web/deploy
+        run: |
+          export APP_PASSWORD=ci-password
+          docker run --rm -v "$PWD/../../examples:/e:ro" "$IMAGE" sh -c 'cd /work && pandoc /e/пример.md --resource-path /e -o p.docx && cat p.docx' > /tmp/in.docx
+          sudo install -d -o 10001 -g 10001 run
+          docker compose up -d
+          for i in $(seq 30); do [ -S run/web.sock ] && break; sleep 1; done
+          python3 ../smoke.py run/web.sock /tmp/in.docx /tmp/out_mt.docx || { docker compose logs; exit 1; }
+          echo "пик памяти: $(docker compose exec -T web cat /sys/fs/cgroup/memory.peak | numfmt --to=iec)"
+          docker compose down -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: result
+          path: /tmp/out_mt.docx
+      - name: Публикация
+        if: github.ref == 'refs/heads/main'
+        run: |
+          echo "${{ github.token }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "$IMAGE"

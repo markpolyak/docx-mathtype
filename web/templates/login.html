@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вход — формулы Word в MathType</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<main>
+  <h1>Формулы Word → MathType</h1>
+  <form method="post">
+    <label for="password">Пароль</label>
+    <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+    <button>Войти</button>
+  </form>
+</main>
+</html>

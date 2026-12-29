@@ -1,0 +1,28 @@
+# Установка и настройка прокси — web/README.md
+services:
+  web:
+    image: ${IMAGE:-ghcr.io/markpolyak/docx-mathtype-web:latest}
+    restart: unless-stopped
+    init: true
+    environment:
+      APP_PASSWORD: ${APP_PASSWORD:?задайте APP_PASSWORD в файле .env}
+    # сети нет совсем: документ не сможет заставить LibreOffice обратиться наружу;
+    # прокси подключается через сокет run/web.sock
+    network_mode: none
+    volumes:
+      - ./run:/run/web
+      - work:/work
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 200
+    cpus: 1
+    mem_limit: 600m
+    memswap_limit: 900m
+    logging:
+      driver: json-file
+      options: {max-size: 1m, max-file: "3"}
+volumes:
+  work:

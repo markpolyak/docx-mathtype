@@ -1,0 +1,7 @@
+*
+!src
+!web/app.py
+!web/job.py
+!web/static
+!web/templates
+**/__pycache__

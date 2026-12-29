@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Формулы Word в MathType</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+<main data-max-mb="{{ max_mb }}">
+  <h1>Формулы Word → MathType</h1>
+  <p>Загрузите документ Word. Формулы встроенного редактора станут объектами Equation 3.0,
+     которые открывает MathType. Текст, таблицы и рисунки не изменятся.</p>
+
+  <label id="drop" class="drop">
+    <input id="file" type="file" accept=".docx">
+    <strong>Выберите файл .docx</strong>
+    <span>или перетащите его сюда, до {{ max_mb }} МБ</span>
+  </label>
+
+  <section id="status" aria-live="polite" hidden>
+    <p id="message"></p>
+    <ul id="details"></ul>
+    <button id="download" type="button" hidden>Скачать</button>
+  </section>
+
+  <h2>Что проверить</h2>
+  <ul>
+    <li>Откройте результат в Word и просмотрите формулы. Двойной щелчок открывает формулу в MathType.</li>
+    <li>Формулы в колонтитулах не переводятся.</li>
+    <li>Файл .doc сначала сохраните в Word как .docx.</li>
+  </ul>
+  <p class="note">Результат удаляется с сервера сразу после скачивания, нескачанный — примерно через {{ keep }} минут.
+     Исходный файл удаляется, как только обработан.</p>
+</main>
+</html>
